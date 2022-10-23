@@ -1,28 +1,35 @@
-# Initial process execs /init.
-# This code runs in user space.
+# Initial process that runs in user space.
 
 #include "syscall.h"
 #include "traps.h"
 
+# sys_open("console", O_WRONLY)
+pushl $1
+pushl $console
+pushl $0
+movl $SYS_open, %eax
+int $T_SYSCALL
 
-# exec(init, argv)
+# return fd in eax
+
+# sys_write(fd, "hello world\n\0")
+pushl $hello
+pushl %eax
+pushl $0
+movl $SYS_write, %eax
+int $T_SYSCALL
+
+movl $SYS_close, %eax
+int $T_SYSCALL
+
 .globl start
 start:
-  pushl $argv
-  pushl $init
-  pushl $0  // where caller pc would be
-  movl $SYS_exec, %eax
-  int $T_SYSCALL
+  ; add $1, %eax
+  ; movl %eax, 0x10001
+  jmp start
 
-# char *argv[] = { "world", 0 };
-argv:
-  .long world
-  .long 0
+console:
+  .string "console\0"
 
-# char init[] = "/init\0";
-init:
-  .string "/init\0"
-
-# char world[] = "world\0";
-world:
-  .string "world\0"
+hello:
+  .string "hello world from inside the process!\n\0"

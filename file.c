@@ -15,24 +15,18 @@ struct {
   struct file file[NFILE];
 } ftable;
 
-void
-fileinit(void)
-{
-}
 // Allocate a file structure.
 struct file*
 filealloc(void)
 {
   struct file *f;
-  pushcli();
+
   for(f = ftable.file; f < ftable.file + NFILE; f++){
     if(f->ref == 0){
       f->ref = 1;
-      popcli();
       return f;
     }
   }
-  popcli();
   return 0;
 }
 
@@ -40,11 +34,9 @@ filealloc(void)
 struct file*
 filedup(struct file *f)
 {
-  pushcli();
   if(f->ref < 1)
     panic("filedup");
   f->ref++;
-  popcli();
   return f;
 }
 
@@ -54,17 +46,14 @@ fileclose(struct file *f)
 {
   struct file ff;
 
-  pushcli();
   if(f->ref < 1)
     panic("fileclose");
   if(--f->ref > 0){
-    popcli();
     return;
   }
   ff = *f;
   f->ref = 0;
   f->type = FD_NONE;
-  popcli();
 
   if(ff.type == FD_INODE){
     begin_op();

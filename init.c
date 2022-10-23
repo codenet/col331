@@ -8,9 +8,8 @@ int
 main(void)
 {
   int fd = open("console", O_RDWR);
-  int t = uptime();
-  printf(fd, "Hello from init.c. It's %d ticks since start.\n", t);
+  printf(fd, "Hello COL%d from init.c!\n", 331);
   close(fd);
 
-  while(1);
+  // exec("/init");
 }

@@ -56,12 +56,10 @@ bget(uint dev, uint blockno)
 {
   struct buf *b;
 
-  pushcli(); 
   // Is the block already cached?
   for(b = bcache.head.next; b != &bcache.head; b = b->next){
     if(b->dev == dev && b->blockno == blockno){
       b->refcnt++;
-      popcli();
       return b;
     }
   }
@@ -75,7 +73,6 @@ bget(uint dev, uint blockno)
       b->blockno = blockno;
       b->flags = 0;
       b->refcnt = 1;
-      popcli();
       return b;
     }
   }
@@ -109,7 +106,6 @@ bwrite(struct buf *b)
 void
 brelse(struct buf *b)
 {
-  pushcli();
   b->refcnt--;
   if (b->refcnt == 0) {
     // no one is waiting for it.
@@ -120,5 +116,4 @@ brelse(struct buf *b)
     bcache.head.next->prev = b;
     bcache.head.next = b;
   }
-  popcli();
 }

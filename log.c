@@ -52,7 +52,6 @@ initlog(int dev)
   if (sizeof(struct logheader) >= BSIZE)
     panic("initlog: too big logheader");
 
-
   struct superblock sb;
   readsb(dev, &sb);
   log.start = sb.logstart;
@@ -175,17 +174,16 @@ void
 log_write(struct buf *b)
 {
   int i;
-  pushcli();
+
   if (log.lh.n >= LOGSIZE || log.lh.n >= log.size - 1)
     panic("too big a transaction");
 
   for (i = 0; i < log.lh.n; i++) {
-    if (log.lh.block[i] == b->blockno)   // log absorption
+    if (log.lh.block[i] == b->blockno)   // log absorbtion
       break;
   }
   log.lh.block[i] = b->blockno;
   if (i == log.lh.n)
     log.lh.n++;
-  popcli();
   b->flags |= B_DIRTY; // prevent eviction
 }

@@ -20,6 +20,9 @@ void            consoleintr(int(*)(void));
 void            consoleinit(void);
 void            consputc(int);
 
+// exec.c
+int             exec(char*);
+
 // file.c
 struct file*    filealloc(void);
 void            fileclose(struct file*);
@@ -96,7 +99,6 @@ struct proc*    myproc();
 void            scheduler(void) __attribute__((noreturn));
 void            procdump(void);
 void            yield(void);
-void             forkret(void);
 
 // spinlock.c
 void            getcallerpcs(void*, uint*);

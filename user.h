@@ -2,6 +2,7 @@
 int write(int, const void*, int);
 int close(int);
 int open(const char*, int);
-int uptime(void);
+int exec(char*);
 
+// ulib.c
 void printf(int, const char*, ...);

@@ -13,6 +13,8 @@
 #include "defs.h"
 #include "param.h"
 #include "stat.h"
+#include "mmu.h"
+#include "proc.h"
 #include "fs.h"
 #include "buf.h"
 #include "file.h"
@@ -28,6 +30,7 @@ void
 readsb(int dev, struct superblock *sb)
 {
   struct buf *bp;
+
   bp = bread(dev, 1);
   memmove(sb, bp->data, sizeof(*sb));
   brelse(bp);
@@ -38,6 +41,7 @@ static void
 bzero(int dev, int bno)
 {
   struct buf *bp;
+
   bp = bread(dev, bno);
   memset(bp->data, 0, BSIZE);
   log_write(bp);
@@ -152,21 +156,17 @@ ialloc(uint dev, short type)
 void
 iput(struct inode *ip)
 {
-  pushcli();
   if(ip->valid && ip->nlink == 0){
     int r = ip->ref;
     if(r == 1){
       // inode has no links and no other references: truncate and free.
-      popcli();
       itrunc(ip);
       ip->type = 0;
       iupdate(ip);
       ip->valid = 0;
-      pushcli();
     }
   }
   ip->ref--;
-  popcli();
 }
 
 // Copy a modified in-memory inode to disk.
@@ -197,13 +197,12 @@ struct inode*
 iget(uint dev, uint inum)
 {
   struct inode *ip, *empty;
-  pushcli();
+
   // Is the inode already cached?
   empty = 0;
   for(ip = &icache.inode[0]; ip < &icache.inode[NINODE]; ip++){
     if(ip->ref > 0 && ip->dev == dev && ip->inum == inum){
       ip->ref++;
-      popcli();
       return ip;
     }
     if(empty == 0 && ip->ref == 0)    // Remember empty slot.
@@ -219,7 +218,7 @@ iget(uint dev, uint inum)
   ip->inum = inum;
   ip->ref = 1;
   ip->valid = 0;
-  popcli();
+
   return ip;
 }
 
@@ -284,6 +283,7 @@ bmap(struct inode *ip, uint bn)
     brelse(bp);
     return addr;
   }
+
   panic("bmap: out of range");
 }
 

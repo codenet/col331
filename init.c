@@ -5,11 +5,11 @@
 #include "fcntl.h"
 
 int
-main(int argc, char *argv[])
+main(void)
 {
   int fd = open("console", O_RDWR);
-  printf(fd, "Hello %s from init.c\n", argv[0]);
+  printf(fd, "Hello COL%d from init.c!\n", 331);
   close(fd);
 
-  while(1);
+  // exec("/init");
 }

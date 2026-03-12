@@ -21,7 +21,7 @@ void            consoleinit(void);
 void            consputc(int);
 
 // exec.c
-int             exec(char*, char**);
+int             exec(char*);
 
 // file.c
 struct file*    filealloc(void);
@@ -99,11 +99,20 @@ struct proc*    myproc();
 void            scheduler(void) __attribute__((noreturn));
 void            procdump(void);
 void            yield(void);
+void             forkret(void);
 
 // spinlock.c
 void            getcallerpcs(void*, uint*);
 void            pushcli(void);
 void            popcli(void);
+
+struct spinlock; 
+void            getcallerpcs(void*, uint*);
+void            pushcli(void);
+void            popcli(void);
+void            initlock(struct spinlock*, char*);
+void            acquire(struct spinlock*);
+void            release(struct spinlock*);
 
 // string.c
 int             memcmp(const void*, const void*, uint);

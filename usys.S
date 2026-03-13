@@ -8,11 +8,7 @@
     int $T_SYSCALL; \
     ret
 
-SYSCALL(open)
 SYSCALL(write)
 SYSCALL(close)
 SYSCALL(exec)
-SYSCALL(uptime)
-SYSCALL(sleep)
-SYSCALL(getpid)
-SYSCALL(mknod)
+SYSCALL(open)

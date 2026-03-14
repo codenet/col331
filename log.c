@@ -1,10 +1,10 @@
 #include "types.h"
 #include "defs.h"
 #include "param.h"
+#include "spinlock.h"
 #include "sleeplock.h"
 #include "fs.h"
 #include "buf.h"
-
 
 // Simple logging that allows concurrent FS system calls.
 //
@@ -37,9 +37,10 @@ struct logheader {
 };
 
 struct log {
+  struct spinlock lock;
   int start;
   int size;
-  int outstanding; // how many FS sys calls are executing.
+  int outstanding; // ]how many FS sys calls are executing.
   int committing;  // in commit(), please wait.
   int dev;
   struct logheader lh;
@@ -54,6 +55,8 @@ initlog(int dev)
 {
   if (sizeof(struct logheader) >= BSIZE)
     panic("initlog: too big logheader");
+
+  initlock(&log.lock, "log");
 
   struct superblock sb;
   readsb(dev, &sb);
@@ -123,19 +126,21 @@ recover_from_log(void)
 void
 begin_op(void)
 {
-  pushcli();
+  acquire(&log.lock);
   while(1){
     if(log.committing){
-      sleep(&log);        // Basic sleep
+      sleep(&log, &log.lock);
     } else if(log.lh.n + (log.outstanding+1)*MAXOPBLOCKS > LOGSIZE){
-      sleep(&log);        // Basic sleep
+      // this op might exhaust log space; wait for commit.
+      sleep(&log, &log.lock);
     } else {
       log.outstanding += 1;
-      popcli();
+      release(&log.lock);
       break;
     }
   }
 }
+
 // called at the end of each FS system call.
 // commits if this was the last outstanding operation.
 void
@@ -143,7 +148,7 @@ end_op(void)
 {
   int do_commit = 0;
 
-  pushcli();
+  acquire(&log.lock);
   log.outstanding -= 1;
   if(log.committing)
     panic("log.committing");
@@ -151,21 +156,21 @@ end_op(void)
     do_commit = 1;
     log.committing = 1;
   } else {
-    // begin_op() may be waiting for log space,
-    // and decrementing log.outstanding has decreased
-    // the amount of reserved space.
+    // begin_op() might be waiting for log space
     wakeup(&log);
   }
-  popcli();
+  release(&log.lock);
 
   if(do_commit){
     // call commit w/o holding locks, since not allowed
     // to sleep with locks.
     commit();
-    pushcli();
+    
+    // Commit is finished! Wake up anyone waiting in begin_op
+    acquire(&log.lock);
     log.committing = 0;
     wakeup(&log);
-    popcli();
+    release(&log.lock);
   }
 }
 
@@ -210,20 +215,20 @@ void
 log_write(struct buf *b)
 {
   int i;
-  pushcli();
+
+  acquire(&log.lock);
+
   if (log.lh.n >= LOGSIZE || log.lh.n >= log.size - 1)
     panic("too big a transaction");
-  if (log.outstanding < 1)
-    panic("log_write outside of trans");
-
 
   for (i = 0; i < log.lh.n; i++) {
-    if (log.lh.block[i] == b->blockno)   // log absorption
+    if (log.lh.block[i] == b->blockno)   // log absorbtion
       break;
   }
   log.lh.block[i] = b->blockno;
   if (i == log.lh.n)
     log.lh.n++;
+
+  release(&log.lock);
   b->flags |= B_DIRTY; // prevent eviction
-  popcli();
 }

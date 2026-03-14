@@ -66,7 +66,7 @@ argptr(int n, char **pp, int size)
     return -1;
   if(size < 0 || (uint)i >= curproc->sz || (uint)i+size > curproc->sz)
     return -1;
-  *pp = (char*)(curproc->offset + i);
+  *pp = (char*)i;
   return 0;
 }
 
@@ -88,26 +88,22 @@ extern int sys_close(void);
 extern int sys_open(void);
 extern int sys_write(void);
 extern int sys_exec(void);
-extern int sys_uptime(void);
-extern int sys_sleep(void);
-extern int sys_getpid(void);
-extern int sys_mknod(void);
 extern int sys_fork(void);
 extern int sys_wait(void);
 extern int sys_exit(void);
+extern int sys_getpid(void);
+extern int sys_kill(void);  
 
 static int (*syscalls[])(void) = {
 [SYS_open]    sys_open,
 [SYS_write]   sys_write,
 [SYS_close]   sys_close,
 [SYS_exec]    sys_exec,
-[SYS_uptime]  sys_uptime,
-[SYS_sleep]   sys_sleep,
-[SYS_getpid]  sys_getpid,
-[SYS_mknod]   sys_mknod,
 [SYS_fork]    sys_fork,
 [SYS_wait]    sys_wait,
 [SYS_exit]    sys_exit,
+[SYS_getpid]  sys_getpid,
+[SYS_kill]    sys_kill,     
 };
 
 void
@@ -143,4 +139,20 @@ sys_exit(void)
 {
   exit();
   return 0;  // Not reached
+}
+
+int
+sys_getpid(void)
+{
+  return myproc()->pid;
+}
+
+int
+sys_kill(void)
+{
+  int pid;
+
+  if(argint(0, &pid) < 0)
+    return -1;
+  return kill(pid);
 }

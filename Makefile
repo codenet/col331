@@ -24,7 +24,7 @@ OBJS = \
 	syscall.o\
 	sysfile.o\
 	exec.o\
-	sysproc.o\
+	
 
 # Cross-compiling (e.g., on Mac OS X)
 # TOOLPREFIX = i386-jos-elf
@@ -147,7 +147,7 @@ clean:
 	rm -f *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
 	*.o *.d *.asm *.sym bootblock \
 	kernel xv6.img vectors.S \
-	.gdbinit mkfs fs.img initcode.out initcode \
+	.gdbinit mkfs fs.img initcode \
 	$(UPROGS)
 
 # try to generate a unique GDB port

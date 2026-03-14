@@ -5,15 +5,19 @@
 #include "proc.h"
 #include "x86.h"
 #include "traps.h"
+#include "spinlock.h"
 
 // Interrupt descriptor table (shared by all CPUs).
 struct gatedesc idt[256];
 extern uint vectors[];  // in vectors.S: array of 256 entry pointers
+struct spinlock tickslock;
 uint ticks;
+
 void
 tvinit(void)
 {
   int i;
+  initlock(&tickslock, "time");
   for(i = 0; i < 256; i++)
     SETGATE(idt[i], 0, SEG_KCODE<<3, vectors[i], 0);
   SETGATE(idt[T_SYSCALL], 1, SEG_KCODE<<3, vectors[T_SYSCALL], DPL_USER);
@@ -29,15 +33,20 @@ void
 trap(struct trapframe *tf)
 {
   if(tf->trapno == T_SYSCALL){
+    if(myproc()->killed)
+      exit();
     myproc()->tf = tf;
     syscall();
+    if(myproc()->killed)
+      exit();
     return;
   }
 
   switch(tf->trapno){
   case T_IRQ0 + IRQ_TIMER:
+    acquire(&tickslock);
     ticks++;
-    wakeup(&ticks);
+    release(&tickslock);
     lapiceoi();
     break;
   case T_IRQ0 + IRQ_IDE:
@@ -64,9 +73,20 @@ trap(struct trapframe *tf)
     }
   }
 
+  // Force process to exit if it has been killed and is in user space.
+  // (If it is still executing in the kernel, let it keep running
+  // until it gets to the regular system call return.)
+  if(myproc() && myproc()->killed && (tf->cs&3) == DPL_USER)
+    exit();
+
   // Force process to give up CPU on clock tick.
   // If interrupts were on while locks held, would need to check nlock.
   if(myproc() && myproc()->state == RUNNING &&
-    tf->trapno == T_IRQ0+IRQ_TIMER)
+    tf->trapno == T_IRQ0+IRQ_TIMER) {
     yield();
+  }
+
+  // Check if the process was killed while we were yielded
+  if(myproc() && myproc()->killed && (tf->cs&3) == DPL_USER)
+    exit();
 }

@@ -3,13 +3,12 @@ int write(int, const void*, int);
 int close(int);
 int open(const char*, int);
 int exec(char*);
-int uptime(void);
-int sleep(int);
-int getpid(void);
-int mknod(const char*, short, short);
-int fork(void);
-int wait(void);
-int exit(void) __attribute__((noreturn));
 
 // ulib.c
 void printf(int, const char*, ...);
+
+int fork(void);
+int wait(void);
+int exit(void) __attribute__((noreturn));
+int getpid(void);
+int kill(int);

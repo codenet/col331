@@ -4,13 +4,12 @@
 #include "user.h"
 #include "fcntl.h"
 
-int main() {
-  static char hello[] = "Hello from init.c\n";
+int
+main(int argc, char *argv[])
+{
   int fd = open("console", O_RDWR);
-  if(fd >= 0){
-    write(fd, hello, sizeof(hello) - 1);
-    close(fd);
-  }
+  printf(fd, "Hello %s from init.c\n", argv[0]);
+  close(fd);
 
   while(1);
 }

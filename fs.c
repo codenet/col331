@@ -13,7 +13,8 @@
 #include "defs.h"
 #include "param.h"
 #include "stat.h"
-#include "sleeplock.h"
+#include "mmu.h"
+#include "proc.h"
 #include "fs.h"
 #include "buf.h"
 #include "file.h"
@@ -29,6 +30,7 @@ void
 readsb(int dev, struct superblock *sb)
 {
   struct buf *bp;
+
   bp = bread(dev, 1);
   memmove(sb, bp->data, sizeof(*sb));
   brelse(bp);
@@ -39,6 +41,7 @@ static void
 bzero(int dev, int bno)
 {
   struct buf *bp;
+
   bp = bread(dev, bno);
   memset(bp->data, 0, BSIZE);
   log_write(bp);
@@ -150,30 +153,20 @@ ialloc(uint dev, short type)
 // be recycled.
 // If that was the last reference and the inode has no links
 // to it, free the inode (and its content) on disk.
-// fs.c
-
 void
 iput(struct inode *ip)
 {
-  pushcli();
   if(ip->valid && ip->nlink == 0){
     int r = ip->ref;
     if(r == 1){
       // inode has no links and no other references: truncate and free.
-      popcli();
-      acquiresleep(&ip->lock);
-      
       itrunc(ip);
       ip->type = 0;
       iupdate(ip);
       ip->valid = 0;
-      
-      releasesleep(&ip->lock);
-      pushcli();
     }
   }
   ip->ref--;
-  popcli();
 }
 
 // Copy a modified in-memory inode to disk.
@@ -204,13 +197,12 @@ struct inode*
 iget(uint dev, uint inum)
 {
   struct inode *ip, *empty;
-  pushcli();
+
   // Is the inode already cached?
   empty = 0;
   for(ip = &icache.inode[0]; ip < &icache.inode[NINODE]; ip++){
     if(ip->ref > 0 && ip->dev == dev && ip->inum == inum){
       ip->ref++;
-      popcli();
       return ip;
     }
     if(empty == 0 && ip->ref == 0)    // Remember empty slot.
@@ -226,21 +218,19 @@ iget(uint dev, uint inum)
   ip->inum = inum;
   ip->ref = 1;
   ip->valid = 0;
-  initsleeplock(&ip->lock, "inode");
-  popcli();
+
   return ip;
 }
 
+// Reads the inode from disk if necessary.
 void
-ilock(struct inode *ip)
+iread(struct inode *ip)
 {
   struct buf *bp;
   struct dinode *dip;
 
   if(ip == 0 || ip->ref < 1)
-    panic("ilock");
-
-  acquiresleep(&ip->lock); // <-- Lock the inode
+    panic("iread");
 
   if(ip->valid == 0){
     bp = bread(ip->dev, IBLOCK(ip->inum, sb));
@@ -254,26 +244,10 @@ ilock(struct inode *ip)
     brelse(bp);
     ip->valid = 1;
     if(ip->type == 0)
-      panic("ilock: no type");
+      panic("iread: no type");
   }
 }
 
-void
-iunlock(struct inode *ip)
-{
-  if(ip == 0 || !holdingsleep(&ip->lock) || ip->ref < 1)
-    panic("iunlock");
-
-  releasesleep(&ip->lock); // <-- Unlock the inode
-}
-
-// A helper function to unlock AND put the inode away
-void
-iunlockput(struct inode *ip)
-{
-  iunlock(ip);
-  iput(ip);
-}
 // Inode content
 //
 // The content (data) associated with each inode is stored
@@ -309,6 +283,7 @@ bmap(struct inode *ip, uint bn)
     brelse(bp);
     return addr;
   }
+
   panic("bmap: out of range");
 }
 
@@ -539,20 +514,20 @@ namex(char *path, int nameiparent, char *name)
   ip = iget(ROOTDEV, ROOTINO);
 
   while((path = skipelem(path, name)) != 0){
-    ilock(ip);  // <-- Lock instead of iread
+    iread(ip);
     if(ip->type != T_DIR){
-      iunlockput(ip); // <-- Safe unlock and release
+      iput(ip);
       return 0;
     }
     if(nameiparent && *path == '\0'){
-      iunlock(ip); // <-- Safe unlock
+      // Stop one level early.
       return ip;
     }
     if((next = dirlookup(ip, name, 0)) == 0){
-      iunlockput(ip);
+      iput(ip);
       return 0;
     }
-    iunlockput(ip);
+    iput(ip);
     ip = next;
   }
   if(nameiparent){

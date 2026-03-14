@@ -29,6 +29,7 @@ getcallerpcs(void *v, uint pcs[])
 // Pushcli/popcli are like cli/sti except that they are matched:
 // it takes two popcli to undo two pushcli.  Also, if interrupts
 // are off, then pushcli, popcli leaves them off.
+
 void
 pushcli(void)
 {
@@ -51,6 +52,3 @@ popcli(void)
   if(mycpu()->ncli == 0 && mycpu()->intena)
     sti();
 }
-
-
-

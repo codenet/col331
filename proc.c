@@ -45,17 +45,15 @@ allocproc(void)
   struct proc *p;
   char *sp;
 
-  pushcli();
   for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
     if(p->state == UNUSED)
       goto found;
-  popcli();
+
   return 0;
 
 found:
   p->state = EMBRYO;
   p->pid = nextpid++;
-  popcli();
 
   if((p->offset = kalloc()) == 0){
     p->state = UNUSED;
@@ -80,17 +78,10 @@ found:
   sp -= sizeof *p->tf;
   p->tf = (struct trapframe*)sp;
 
-  // Set up new context to start executing at forkret,
-  // which returns to trapret.
-  sp -= 4;                             
-  *(uint*)sp = (uint)trapret;          
-
   sp -= sizeof *p->context;
   p->context = (struct context*)sp;
   memset(p->context, 0, sizeof *p->context);
-  // p->context->eip = (uint)trapret;
-  
-  p->context->eip = (uint)forkret;
+  p->context->eip = (uint)trapret;
 
   return p;
 }
@@ -99,7 +90,6 @@ found:
 void
 pinit(void)
 {
-  
   struct proc *p;
   extern char _binary_initcode_start[], _binary_initcode_size[];
 
@@ -141,7 +131,7 @@ scheduler(void)
   for(;;){
     // Enable interrupts on this processor.
     sti();
-    pushcli();
+
     // Loop over process table looking for process to run.
     for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
       if(p->state != RUNNABLE)
@@ -154,7 +144,6 @@ scheduler(void)
       switchuvm(p);
       swtch(&(c->scheduler), p->context);
     }
-    popcli();
   }
 }
 
@@ -185,73 +174,8 @@ sched(void)
 void
 yield(void)
 {
-  pushcli();
   myproc()->state = RUNNABLE;
   sched();
-  popcli();
-}
-
-// A fork child's very first scheduling by scheduler()
-// will swtch here.  "Return" to user space.
-void
-forkret(void)
-{
-  static int first = 1;
-  // Still holding ptable.lock from scheduler.
-  popcli();
-
-  if (first) {
-    // Some initialization functions must be run in the context
-    // of a regular process (e.g., they call sleep), and thus cannot
-    // be run from main().
-    first = 0;
-    iinit(ROOTDEV);
-    initlog(ROOTDEV);
-  }
-
-  // Return to "caller", actually trapret (see allocproc).
-}
-
-
-// Atomically release lock and sleep on chan.
-// Reacquires lock when awakened.
-void
-sleep(void *chan)
-{
-  struct proc *p = myproc();
-
-  if(p == 0)
-    panic("sleep");
-
-  // Go to sleep.
-  p->chan = chan;
-  p->state = SLEEPING;
-
-  sched();
-
-  // Tidy up.
-  p->chan = 0;
-}
-
-// Wake up all processes sleeping on chan.
-// The ptable lock must be held.
-static void
-wakeup1(void *chan)
-{
-  struct proc *p;
-
-  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
-    if(p->state == SLEEPING && p->chan == chan)
-      p->state = RUNNABLE;
-}
-
-// Wake up all processes sleeping on chan.
-void
-wakeup(void *chan)
-{
-  pushcli();
-  wakeup1(chan);
-  popcli();
 }
 
 void
@@ -260,13 +184,12 @@ procdump(void)
   static char *states[] = {
   [UNUSED]    "unused",
   [EMBRYO]    "embryo",
-  [SLEEPING]  "sleep ",
   [RUNNABLE]  "runble",
   [RUNNING]   "run   ",
   };
   struct proc *p;
   char *state;
-  pushcli();
+
   for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
     if(p->state == UNUSED)
       continue;
@@ -277,5 +200,4 @@ procdump(void)
     cprintf("%d %s %s", p->pid, state, p->name);
     cprintf("\n");
   }
-  popcli();
 }

@@ -5,7 +5,6 @@ struct inode;
 struct stat;
 struct context;
 struct proc;
-struct sleeplock;
 
 // bio.c
 void            binit(void);
@@ -41,9 +40,7 @@ int             mknod(struct inode *ip, char* path, int major, int minor);
 // fs.c
 void            readsb(int dev, struct superblock *sb);
 void            iinit(int dev);
-void            ilock(struct inode*);
-void            iunlock(struct inode*);
-void            iunlockput(struct inode*);
+void            iread(struct inode*);
 struct inode*   iget(uint dev, uint inum);
 int             readi(struct inode*, char*, uint, uint);
 void            stati(struct inode*, struct stat*);
@@ -102,15 +99,6 @@ struct proc*    myproc();
 void            scheduler(void) __attribute__((noreturn));
 void            procdump(void);
 void            yield(void);
-void            forkret(void);
-void            sleep(void*);
-void            wakeup(void*);
-
-// sleeplock.c
-void            acquiresleep(struct sleeplock*);
-void            releasesleep(struct sleeplock*);
-int             holdingsleep(struct sleeplock*);
-void            initsleeplock(struct sleeplock*, char*);
 
 // spinlock.c
 void            getcallerpcs(void*, uint*);

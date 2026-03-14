@@ -21,11 +21,14 @@
 #include "types.h"
 #include "defs.h"
 #include "param.h"
+#include "spinlock.h"
 #include "sleeplock.h"
 #include "fs.h"
 #include "buf.h"
 
+
 struct {
+  struct spinlock lock;
   struct buf buf[NBUF];
 
   // Linked list of all buffers, through prev/next.
@@ -37,6 +40,7 @@ void
 binit(void)
 {
   struct buf *b;
+  initlock(&bcache.lock, "bcache");
 
   // Create linked list of buffers
   bcache.head.prev = &bcache.head;
@@ -58,13 +62,25 @@ bget(uint dev, uint blockno)
 {
   struct buf *b;
 
-  pushcli(); 
+  acquire(&bcache.lock);
   // Is the block already cached?
   for(b = bcache.head.next; b != &bcache.head; b = b->next){
     if(b->dev == dev && b->blockno == blockno){
       b->refcnt++;
-      popcli();
+      release(&bcache.lock);
       acquiresleep(&b->lock);
+      
+      // THE FIX: We slept. Did someone steal and rename this block
+      // while we were waiting for the lock?
+      if(b->dev != dev || b->blockno != blockno){
+         // Yes! It was stolen. Drop the lock and start over.
+         releasesleep(&b->lock);
+         acquire(&bcache.lock);
+         b->refcnt--;
+         release(&bcache.lock);
+         return bget(dev, blockno); 
+      }
+      
       return b;
     }
   }
@@ -76,7 +92,7 @@ bget(uint dev, uint blockno)
       b->blockno = blockno;
       b->flags = 0;
       b->refcnt = 1;
-      popcli();
+      release(&bcache.lock);
       acquiresleep(&b->lock);
       return b;
     }
@@ -114,7 +130,7 @@ brelse(struct buf *b)
     panic("brelse");
 
   releasesleep(&b->lock);
-  pushcli();
+  acquire(&bcache.lock);
   b->refcnt--;
   if (b->refcnt == 0) {
     // no one is waiting for it.
@@ -125,5 +141,5 @@ brelse(struct buf *b)
     bcache.head.next->prev = b;
     bcache.head.next = b;
   }
-  popcli();
+  release(&bcache.lock);
 }

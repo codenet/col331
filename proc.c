@@ -1,15 +1,21 @@
 #include "types.h"
 #include "defs.h"
-#include "param.h"
-#include "memlayout.h"
-#include "mmu.h"
 #include "x86.h"
-#include "proc.h"
+#include "spinlock.h"
 #include "sleeplock.h"
 #include "fs.h"
+#include "buf.h"
+#include "param.h"
+#include "stat.h"
 #include "file.h"
+#include "fcntl.h"
+#include "mmu.h"
+#include "proc.h"
+#include "memlayout.h"
+
 
 struct {
+  struct spinlock lock;
   struct proc proc[NPROC];
 } ptable;
 
@@ -18,6 +24,7 @@ static struct proc *initproc;
 int nextpid = 1;
 extern void trapret(void);
 
+static void wakeup1(void *chan);
 int
 cpuid() {
   return 0;
@@ -48,33 +55,25 @@ allocproc(void)
   struct proc *p;
   char *sp;
 
-  pushcli();
+  acquire(&ptable.lock);
   for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
     if(p->state == UNUSED)
       goto found;
-  popcli();
+  release(&ptable.lock); // (if no slots found)
   return 0;
 
 found:
   p->state = EMBRYO;
   p->pid = nextpid++;
-  popcli();
+  release(&ptable.lock); // (safe to release now that state is EMBRYO)
 
   if((p->offset = kalloc()) == 0){
     p->state = UNUSED;
     return 0;
   }
-  p->sz = PGSIZE;
+  p->sz = PGSIZE - KSTACKSIZE;
 
-  // kstack lives on a different segment
-  if((p->kstack = kalloc()) == 0){
-    p->state = UNUSED;
-    kfree(p->offset);
-    p->offset = 0;
-    return 0;
-  }
-
-  sp = (char*)(p->kstack + PGSIZE);
+  sp = (char*)(p->offset + PGSIZE);
 
   // Allocate kernel stack.
   p->kstack = sp - KSTACKSIZE;
@@ -102,6 +101,7 @@ found:
 void
 pinit(void)
 {
+  initlock(&ptable.lock, "ptable");
   
   struct proc *p;
   extern char _binary_initcode_start[], _binary_initcode_size[];
@@ -119,7 +119,7 @@ pinit(void)
   p->tf->ss = p->tf->ds;
 
   p->tf->eflags = FL_IF;
-  p->tf->esp = PGSIZE;
+  p->tf->esp = PGSIZE - KSTACKSIZE;
   p->tf->eip = 0;  // beginning of initcode.S
 
   safestrcpy(p->name, "initcode", sizeof(p->name));
@@ -144,7 +144,8 @@ scheduler(void)
   for(;;){
     // Enable interrupts on this processor.
     sti();
-    pushcli();
+
+    acquire(&ptable.lock); // (lock before scanning processes)
     // Loop over process table looking for process to run.
     for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
       if(p->state != RUNNABLE)
@@ -157,7 +158,7 @@ scheduler(void)
       switchuvm(p);
       swtch(&(c->scheduler), p->context);
     }
-    popcli();
+    release(&ptable.lock); // (release when done scanning)
   }
 }
 
@@ -188,10 +189,10 @@ sched(void)
 void
 yield(void)
 {
-  pushcli();
+  acquire(&ptable.lock);
   myproc()->state = RUNNABLE;
   sched();
-  popcli();
+  release(&ptable.lock);
 }
 
 int
@@ -235,54 +236,137 @@ fork(void)
 
   pid = np->pid;
 
-  // 7. Mark the child as runnable
-  pushcli();
+  // 7. Acquire the lock and mark the child as runnable
+  acquire(&ptable.lock);
   np->state = RUNNABLE;
-  popcli();
+  release(&ptable.lock);
 
   return pid;
 }
 
-// A fork child's very first scheduling by scheduler()
-// will swtch here.  "Return" to user space.
+// Exit the current process.  Does not return.
+// An exited process remains in the zombie state
+// until its parent calls wait() to find out it exited.
+void
+exit(void)
+{
+  struct proc *curproc = myproc();
+  struct proc *p;
+  int fd;
+
+  if(curproc == initproc)
+    panic("init exiting");
+
+  // Close all open files.
+  for(fd = 0; fd < NOFILE; fd++){
+    if(curproc->ofile[fd]){
+      fileclose(curproc->ofile[fd]);
+      curproc->ofile[fd] = 0;
+    }
+  }
+
+  // Release the current working directory
+  begin_op();
+  iput(curproc->cwd);
+  end_op();
+  curproc->cwd = 0;
+
+  acquire(&ptable.lock);
+
+  // Wake up the parent, who might be sleeping in wait().
+  wakeup1(curproc->parent);
+
+  // Pass any abandoned children to initproc.
+  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
+    if(p->parent == curproc){
+      p->parent = initproc;
+      if(p->state == ZOMBIE)
+        wakeup1(initproc);
+    }
+  }
+
+  // Jump into the scheduler, never to return.
+  curproc->state = ZOMBIE;
+  sched();
+  panic("zombie exit");
+}
+
+// Wait for a child process to exit and return its pid.
+// Return -1 if this process has no children.
+int
+wait(void)
+{
+  struct proc *p;
+  int havekids, pid;
+  struct proc *curproc = myproc();
+
+  acquire(&ptable.lock);
+  for(;;){
+    // Scan through table looking for exited children.
+    havekids = 0;
+    for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
+      if(p->parent != curproc)
+        continue;
+      havekids = 1;
+      
+      // If we find a ZOMBIE child, clean up its memory!
+      if(p->state == ZOMBIE){
+        pid = p->pid;
+        kfree(p->offset); // Free the 1MB physical block 
+        p->offset = 0;
+        p->pid = 0;
+        p->parent = 0;
+        p->name[0] = 0;
+        // p->killed = 0; // Uncomment if your struct proc has a killed field
+        p->state = UNUSED;
+        release(&ptable.lock);
+        return pid;
+      }
+    }
+
+    // No point waiting if we don't have any children.
+    if(!havekids){ // Add `|| curproc->killed` if your proc.h has a killed field
+      release(&ptable.lock);
+      return -1;
+    }
+
+    // Wait for children to exit. (Sleep on our own proc structure)
+    sleep(curproc, &ptable.lock);  
+  }
+}
+
+
 void
 forkret(void)
 {
   static int first = 1;
-  // Still holding ptable.lock from scheduler.
-  popcli();
+  static volatile int init_done = 0; // <-- New global flag
+  int is_first;
 
-  if (first) {
-    // Some initialization functions must be run in the context
-    // of a regular process (e.g., they call sleep), and thus cannot
-    // be run from main().
+  // 1. Check the flag while we hold the scheduler lock
+  is_first = first;
+  if(first)
     first = 0;
+
+  // 2. Safe to release the lock now
+  release(&ptable.lock);
+
+  // 3. Process 1 does the heavy lifting
+  if (is_first) {
     iinit(ROOTDEV);
     initlog(ROOTDEV);
+    struct inode console;
+    mknod(&console, "console", CONSOLE, CONSOLE);
+    
+    init_done = 1; // <-- Signal that the disk is ready!
+  } else {
+    // 4. Any other process must patiently wait
+    while(init_done == 0) {
+      yield(); // Give the CPU back to the OS until Process 1 finishes
+    }
   }
 
   // Return to "caller", actually trapret (see allocproc).
-}
-
-
-// Atomically release lock and sleep on chan.
-// Reacquires lock when awakened.
-void
-sleep(void *chan)
-{
-  struct proc *p = myproc();
-
-  if(p == 0)
-    panic("sleep");
-
-  // Go to sleep.
-  p->chan = chan;
-  p->state = SLEEPING;
-
-  sched();
-
-  // Tidy up.
-  p->chan = 0;
 }
 
 // Wake up all processes sleeping on chan.
@@ -301,10 +385,51 @@ wakeup1(void *chan)
 void
 wakeup(void *chan)
 {
-  pushcli();
+  acquire(&ptable.lock);
   wakeup1(chan);
-  popcli();
+  release(&ptable.lock);
 }
+
+// Atomically release lock and sleep on chan.
+// Reacquires lock when awakened.
+void
+sleep(void *chan, struct spinlock *lk)
+{
+  struct proc *p = myproc();
+
+  if(p == 0)
+    panic("sleep");
+
+  if(lk == 0)
+    panic("sleep without lk");
+
+  // Must acquire ptable.lock in order to
+  // change p->state and then call sched.
+  // Once we hold ptable.lock, we can be
+  // guaranteed that we won't miss any wakeup
+  // (wakeup runs with ptable.lock locked),
+  // so it's okay to release lk.
+  if(lk != &ptable.lock){
+    acquire(&ptable.lock);
+    release(lk);
+  }
+
+  // Go to sleep.
+  p->chan = chan;
+  p->state = SLEEPING;
+
+  sched(); // Yield the CPU
+
+  // Tidy up.
+  p->chan = 0;
+
+  // Reacquire original lock.
+  if(lk != &ptable.lock){
+    release(&ptable.lock);
+    acquire(lk);
+  }
+}
+
 
 void
 procdump(void)
@@ -312,13 +437,14 @@ procdump(void)
   static char *states[] = {
   [UNUSED]    "unused",
   [EMBRYO]    "embryo",
-  [SLEEPING]  "sleep ",
   [RUNNABLE]  "runble",
   [RUNNING]   "run   ",
+  [SLEEPING]  "sleep ",
+  [ZOMBIE]    "zombie"
   };
   struct proc *p;
   char *state;
-  pushcli();
+  acquire(&ptable.lock);
   for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
     if(p->state == UNUSED)
       continue;
@@ -329,5 +455,5 @@ procdump(void)
     cprintf("%d %s %s", p->pid, state, p->name);
     cprintf("\n");
   }
-  popcli();
+  release(&ptable.lock);
 }

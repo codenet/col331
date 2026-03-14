@@ -5,6 +5,7 @@ struct inode;
 struct stat;
 struct context;
 struct proc;
+struct spinlock;
 struct sleeplock;
 
 // bio.c
@@ -22,7 +23,7 @@ void            consoleinit(void);
 void            consputc(int);
 
 // exec.c
-int             exec(char*, char**);
+int             exec(char*);
 
 // file.c
 struct file*    filealloc(void);
@@ -41,6 +42,7 @@ int             mknod(struct inode *ip, char* path, int major, int minor);
 // fs.c
 void            readsb(int dev, struct superblock *sb);
 void            iinit(int dev);
+void            iread(struct inode*);
 void            ilock(struct inode*);
 void            iunlock(struct inode*);
 void            iunlockput(struct inode*);
@@ -97,14 +99,16 @@ void            picinit(void);
 // proc.c
 int             cpuid(void);
 int             fork(void);
+void            exit(void);
+int             wait(void);
 void            pinit(void);
 struct cpu*     mycpu(void);
 struct proc*    myproc();
 void            scheduler(void) __attribute__((noreturn));
 void            procdump(void);
 void            yield(void);
-void            forkret(void);
-void            sleep(void*);
+void             forkret(void);
+void            sleep(void*, struct spinlock*);
 void            wakeup(void*);
 
 // sleeplock.c
@@ -117,6 +121,14 @@ void            initsleeplock(struct sleeplock*, char*);
 void            getcallerpcs(void*, uint*);
 void            pushcli(void);
 void            popcli(void);
+
+struct spinlock; 
+void            getcallerpcs(void*, uint*);
+void            pushcli(void);
+void            popcli(void);
+void            initlock(struct spinlock*, char*);
+void            acquire(struct spinlock*);
+void            release(struct spinlock*);
 
 // string.c
 int             memcmp(const void*, const void*, uint);

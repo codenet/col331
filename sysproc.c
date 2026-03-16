@@ -1,8 +1,6 @@
 #include "types.h"
 #include "x86.h"
 #include "defs.h"
-#include "mmu.h"
-#include "proc.h"
 
 int
 sys_sleep(void)
@@ -23,11 +21,7 @@ sys_sleep(void)
 // since start.
 int
 sys_uptime(void) {
-  return ticks;
-}
-
-int
-sys_getpid(void)
-{
-  return myproc()->pid;
+  volatile uint xticks;
+  xticks = ticks;
+  return xticks;
 }

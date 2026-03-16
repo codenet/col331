@@ -5,8 +5,10 @@
 #include "mmu.h"
 #include "x86.h"
 #include "proc.h"
+#include "spinlock.h"
 
 struct {
+  struct spinlock lock;
   struct proc proc[NPROC];
 } ptable;
 
@@ -45,25 +47,31 @@ allocproc(void)
   struct proc *p;
   char *sp;
 
-  pushcli();
+  acquire(&ptable.lock);
   for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
     if(p->state == UNUSED)
       goto found;
-  popcli();
+  release(&ptable.lock);
   return 0;
 
 found:
   p->state = EMBRYO;
   p->pid = nextpid++;
-  popcli();
+  release(&ptable.lock);
 
   if((p->offset = kalloc()) == 0){
     p->state = UNUSED;
     return 0;
   }
-  p->sz = PGSIZE - KSTACKSIZE;
+  p->sz = PGSIZE;
 
-  sp = (char*)(p->offset + PGSIZE);
+  // kstack lives on a different segment
+  if((p->kstack = kalloc()) == 0){
+    p->state = UNUSED;
+    return 0;
+  }
+
+  sp = (char*)(p->kstack + PGSIZE);
 
   // Allocate kernel stack.
   p->kstack = sp - KSTACKSIZE;
@@ -80,6 +88,7 @@ found:
   sp -= sizeof *p->context;
   p->context = (struct context*)sp;
   memset(p->context, 0, sizeof *p->context);
+  // p->context->eip = (uint)trapret;
   
   p->context->eip = (uint)forkret;
 
@@ -90,6 +99,7 @@ found:
 void
 pinit(void)
 {
+  initlock(&ptable.lock, "ptable");
   
   struct proc *p;
   extern char _binary_initcode_start[], _binary_initcode_size[];
@@ -107,7 +117,7 @@ pinit(void)
   p->tf->ss = p->tf->ds;
 
   p->tf->eflags = FL_IF;
-  p->tf->esp = PGSIZE - KSTACKSIZE;
+  p->tf->esp = PGSIZE;
   p->tf->eip = 0;  // beginning of initcode.S
 
   safestrcpy(p->name, "initcode", sizeof(p->name));
@@ -132,7 +142,8 @@ scheduler(void)
   for(;;){
     // Enable interrupts on this processor.
     sti();
-    pushcli();
+
+    acquire(&ptable.lock);
     // Loop over process table looking for process to run.
     for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
       if(p->state != RUNNABLE)
@@ -145,7 +156,7 @@ scheduler(void)
       switchuvm(p);
       swtch(&(c->scheduler), p->context);
     }
-    popcli();
+    release(&ptable.lock);
   }
 }
 
@@ -176,10 +187,10 @@ sched(void)
 void
 yield(void)
 {
-  pushcli();
+  acquire(&ptable.lock);
   myproc()->state = RUNNABLE;
   sched();
-  popcli();
+  release(&ptable.lock);
 }
 
 // A fork child's very first scheduling by scheduler()
@@ -187,8 +198,19 @@ yield(void)
 void
 forkret(void)
 {
-  // Release the lock held by the scheduler
-  popcli();
+  static int first = 1;
+  // Still holding ptable.lock from scheduler.
+  release(&ptable.lock);
+
+  if (first) {
+    // Some initialization functions must be run in the context
+    // of a regular process (e.g., they call sleep), and thus cannot
+    // be run from main().
+    first = 0;
+    iinit(ROOTDEV);
+    initlog(ROOTDEV);
+  }
+
   // Return to "caller", actually trapret (see allocproc).
 }
 
@@ -203,9 +225,9 @@ sleep(void *chan)
   if(p == 0)
     panic("sleep");
 
-  // Must disable interrupts to
+  // Must acquire ptable.lock in order to
   // change p->state and then call sched.
-  pushcli();
+  acquire(&ptable.lock);
   // Go to sleep.
   p->chan = chan;
   p->state = SLEEPING;
@@ -215,7 +237,7 @@ sleep(void *chan)
   // Tidy up.
   p->chan = 0;
 
-  popcli();
+  release(&ptable.lock);
 }
 
 // Wake up all processes sleeping on chan.
@@ -234,9 +256,9 @@ wakeup1(void *chan)
 void
 wakeup(void *chan)
 {
-  pushcli();
+  acquire(&ptable.lock);
   wakeup1(chan);
-  popcli();
+  release(&ptable.lock);
 }
 
 void
@@ -251,7 +273,7 @@ procdump(void)
   };
   struct proc *p;
   char *state;
-  pushcli();
+  acquire(&ptable.lock);
   for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
     if(p->state == UNUSED)
       continue;
@@ -262,5 +284,5 @@ procdump(void)
     cprintf("%d %s %s", p->pid, state, p->name);
     cprintf("\n");
   }
-  popcli();
+  release(&ptable.lock);
 }

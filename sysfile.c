@@ -9,7 +9,6 @@
 #include "param.h"
 #include "stat.h"
 #include "mmu.h"
-#include "sleeplock.h"
 #include "proc.h"
 #include "fs.h"
 #include "file.h"
@@ -98,29 +97,30 @@ create(char *path, short type, short major, short minor)
 
   if((dp = nameiparent(path, name)) == 0)
     return 0;
-  ilock(dp); // <-- Lock directory
+  iread(dp);
 
   if((ip = dirlookup(dp, name, 0)) != 0){
-    iunlockput(dp);
-    ilock(ip); // <-- Lock target file
+    iput(dp);
+    iread(ip);
     if(type == T_FILE && ip->type == T_FILE)
       return ip;
-    iunlockput(ip);
+    iput(ip);
     return 0;
   }
 
   if((ip = ialloc(dp->dev, type)) == 0)
     panic("create: ialloc");
 
-  ilock(ip); // <-- Lock new file
+  iread(ip);
   ip->major = major;
   ip->minor = minor;
   ip->nlink = 1;
   iupdate(ip);
 
-  if(type == T_DIR){  
-    dp->nlink++;  
+  if(type == T_DIR){  // Create . and .. entries.
+    dp->nlink++;  // for ".."
     iupdate(dp);
+    // No ip->nlink++ for ".": avoid cyclic ref count.
     if(dirlink(ip, ".", ip->inum) < 0 || dirlink(ip, "..", dp->inum) < 0)
       panic("create dots");
   }
@@ -128,9 +128,9 @@ create(char *path, short type, short major, short minor)
   if(dirlink(dp, name, ip->inum) < 0)
     panic("create: dirlink");
 
-  iunlockput(dp);
+  iput(dp);
 
-  return ip; // Returns with ip still locked!
+  return ip;
 }
 
 int
@@ -141,7 +141,9 @@ sys_open(void)
   struct file *f;
   struct inode *ip;
 
-  if((argstr(0, &path) < 0) || (argint(1, &omode) < 0)) return -1;
+  if((argstr(0, &path) < 0) || (argint(1, &omode) < 0)) {
+    return -1;
+  }
 
   begin_op();
 
@@ -156,22 +158,21 @@ sys_open(void)
       end_op();
       return -1;
     }
-    ilock(ip); // <-- Lock opened file
+    iread(ip);
     if(ip->type == T_DIR && omode != O_RDONLY){
-      iunlockput(ip);
+      iput(ip);
       end_op();
       return -1;
     }
   }
 
   if((f = filealloc()) == 0 || (fd = fdalloc(f)) < 0){
-    if(f) fileclose(f);
-    iunlockput(ip);
+    if(f)
+      fileclose(f);
+    iput(ip);
     end_op();
     return -1;
   }
-  
-  iunlock(ip); // <-- Done setting up, safely unlock
   end_op();
 
   f->type = FD_INODE;
@@ -206,24 +207,4 @@ sys_exec(void)
       return -1;
   }
   return exec(path, argv);
-}
-
-int
-sys_mknod(void)
-{
-  struct inode *ip;
-  char *path;
-  int major, minor;
-
-  begin_op();
-  if((argstr(0, &path)) < 0 ||
-     argint(1, &major) < 0 ||
-     argint(2, &minor) < 0 ||
-     (ip = create(path, T_DEV, major, minor)) == 0){
-    end_op();
-    return -1;
-  }
-  iput(ip);
-  end_op();
-  return 0;
 }

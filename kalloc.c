@@ -7,7 +7,7 @@
 #include "param.h"
 #include "memlayout.h"
 #include "mmu.h"
-
+#include "spinlock.h"
 
 void freerange(void *vstart, void *vend);
 extern char end[]; // first address after kernel loaded from ELF file
@@ -19,13 +19,14 @@ struct run {
 
 
 struct {
-  
+  struct spinlock lock; 
   struct run *freelist;
 } kmem;
 
 void
 kinit(void *vstart, void *vend)
 {
+  initlock(&kmem.lock, "kmem"); 
   freerange(vstart, vend);      // (freerange calls kfree, so the lock must exist!)
 }
 
@@ -54,11 +55,10 @@ kfree(char *v)
   memset(v, 1, PGSIZE);
 
   r = (struct run*)v;
-  pushcli();
+  acquire(&kmem.lock);
   r->next = kmem.freelist;
   kmem.freelist = r;
-  
-  popcli();
+  release(&kmem.lock);
 }
 
 // Allocate one PGSIZE page of physical memory.
@@ -69,12 +69,11 @@ kalloc(void)
 {
   struct run *r;
 
-  pushcli();
+  acquire(&kmem.lock);
   r = kmem.freelist;
   if(r)
     kmem.freelist = r->next;
-  
-  popcli();
+  release(&kmem.lock);
   return (char*)r;
 }
 

@@ -31,11 +31,10 @@ exec(char *path, char **argv)
 
   if((ip = namei(path)) == 0){
     end_op();
-    kfree(offset); // FIX: Prevent memory leak
     cprintf("exec: fail\n");
     return -1;
   }
-  ilock(ip);
+  iread(ip);
 
   // Check ELF header
   if(readi(ip, (char*)&elf, 0, sizeof(elf)) != sizeof(elf))
@@ -60,7 +59,7 @@ exec(char *path, char **argv)
     if(readi(ip, (char*)(offset + ph.vaddr), ph.off, ph.filesz) != ph.filesz)
       goto bad;
   }
-  iunlockput(ip);
+  iput(ip);
   end_op();
   ip = 0;
 
@@ -102,9 +101,8 @@ exec(char *path, char **argv)
 
  bad:
   if(ip){
-    iunlockput(ip);
+    iput(ip);
     end_op();
   }
-  kfree(offset); // FIX: Prevent memory leak on ELF load failure
   return -1;
 }

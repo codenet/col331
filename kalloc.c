@@ -4,6 +4,7 @@
 
 #include "types.h"
 #include "defs.h"
+#include "param.h"
 #include "memlayout.h"
 #include "mmu.h"
 
@@ -15,7 +16,6 @@ struct run {
   struct run *next;
 };
 
-
 struct {
   struct run *freelist;
 } kmem;
@@ -23,7 +23,7 @@ struct {
 void
 kinit(void *vstart, void *vend)
 {
-  freerange(vstart, vend);      // (freerange calls kfree, so the lock must exist!)
+  freerange(vstart, vend);
 }
 
 void
@@ -51,10 +51,8 @@ kfree(char *v)
   memset(v, 1, PGSIZE);
 
   r = (struct run*)v;
-  pushcli();
   r->next = kmem.freelist;
   kmem.freelist = r;
-  popcli();
 }
 
 // Allocate one PGSIZE page of physical memory.
@@ -64,11 +62,10 @@ char*
 kalloc(void)
 {
   struct run *r;
-  pushcli();
+
   r = kmem.freelist;
   if(r)
     kmem.freelist = r->next;
-  popcli();
   return (char*)r;
 }
 

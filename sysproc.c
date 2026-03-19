@@ -12,10 +12,12 @@ sys_sleep(void)
 
   if(argint(0, &n) < 0)
     return -1;
+  pushcli();
   ticks0 = ticks;
   while(ticks - ticks0 < n){
     sleep(&ticks);
   }
+  popcli();
   return 0;
 }
 

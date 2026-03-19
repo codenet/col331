@@ -126,13 +126,9 @@ begin_op(void)
   pushcli();
   while(1){
     if(log.committing){
-      popcli();
       sleep(&log);        // Basic sleep
-      pushcli();
     } else if(log.lh.n + (log.outstanding+1)*MAXOPBLOCKS > LOGSIZE){
-      popcli();
       sleep(&log);        // Basic sleep
-      pushcli();
     } else {
       log.outstanding += 1;
       popcli();

@@ -223,7 +223,6 @@ sleep(void *chan)
   if(p == 0)
     panic("sleep");
 
-  pushcli();
   // Go to sleep.
   p->chan = chan;
   p->state = SLEEPING;
@@ -232,7 +231,6 @@ sleep(void *chan)
 
   // Tidy up.
   p->chan = 0;
-  popcli();
 }
 
 // Wake up all processes sleeping on chan.

@@ -20,9 +20,7 @@ acquiresleep(struct sleeplock *lk)
 {
   pushcli();
   while (lk->locked) {
-    popcli();
     sleep(lk);
-    pushcli();
   }
   lk->locked = 1;
   lk->pid = myproc()->pid;

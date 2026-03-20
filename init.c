@@ -5,11 +5,11 @@
 #include "fcntl.h"
 
 int
-main(void)
+main(int argc, char *argv[])
 {
   int fd = open("console", O_RDWR);
 	int t = uptime();
-  printf(fd, "Hello from init.c. It's %d ticks since start.\n", t);
+  printf(fd, "Hello %s from init.c. It's %d ticks since start.\n", argv[0], t);
   close(fd);
 
   while(1);

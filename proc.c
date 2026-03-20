@@ -194,8 +194,19 @@ yield(void)
 void
 forkret(void)
 {
-  // Release the lock held by the scheduler
+  static int first = 1;
+  // Still holding ptable.lock from scheduler.
   popcli();
+
+  if (first) {
+    // Some initialization functions must be run in the context
+    // of a regular process (e.g., they call sleep), and thus cannot
+    // be run from main().
+    first = 0;
+    iinit(ROOTDEV);
+    initlog(ROOTDEV);
+  }
+
   // Return to "caller", actually trapret (see allocproc).
 }
 
@@ -210,8 +221,6 @@ sleep(void *chan)
   if(p == 0)
     panic("sleep");
 
-  // Must acquire ptable.lock in order to
-  // change p->state and then call sched.
   pushcli();
   // Go to sleep.
   p->chan = chan;
@@ -221,7 +230,6 @@ sleep(void *chan)
 
   // Tidy up.
   p->chan = 0;
-
   popcli();
 }
 

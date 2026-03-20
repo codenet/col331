@@ -6,3 +6,4 @@
 #define SYS_uptime  5
 #define SYS_sleep   6
 #define SYS_getpid  7
+#define SYS_mknod   8

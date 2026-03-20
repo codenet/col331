@@ -21,6 +21,7 @@
 #include "types.h"
 #include "defs.h"
 #include "param.h"
+#include "sleeplock.h"
 #include "fs.h"
 #include "buf.h"
 
@@ -43,6 +44,7 @@ binit(void)
   for(b = bcache.buf; b < bcache.buf+NBUF; b++){
     b->next = bcache.head.next;
     b->prev = &bcache.head;
+    initsleeplock(&b->lock, "buffer");
     bcache.head.next->prev = b;
     bcache.head.next = b;
   }
@@ -62,13 +64,12 @@ bget(uint dev, uint blockno)
     if(b->dev == dev && b->blockno == blockno){
       b->refcnt++;
       popcli();
+      acquiresleep(&b->lock);
       return b;
     }
   }
 
   // Not cached; recycle an unused buffer.
-  // Even if refcnt==0, B_DIRTY indicates a buffer is in use
-  // because log.c has modified it but not yet committed it.
   for(b = bcache.head.prev; b != &bcache.head; b = b->prev){
     if(b->refcnt == 0 && (b->flags & B_DIRTY) == 0) {
       b->dev = dev;
@@ -76,12 +77,12 @@ bget(uint dev, uint blockno)
       b->flags = 0;
       b->refcnt = 1;
       popcli();
+      acquiresleep(&b->lock);
       return b;
     }
   }
   panic("bget: no buffers");
 }
-
 // Return a locked buf with the contents of the indicated block.
 struct buf*
 bread(uint dev, uint blockno)
@@ -109,6 +110,10 @@ bwrite(struct buf *b)
 void
 brelse(struct buf *b)
 {
+  if(!holdingsleep(&b->lock))
+    panic("brelse");
+
+  releasesleep(&b->lock);
   pushcli();
   b->refcnt--;
   if (b->refcnt == 0) {

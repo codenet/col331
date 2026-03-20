@@ -15,6 +15,7 @@
 #include "stat.h"
 #include "mmu.h"
 #include "proc.h"
+#include "sleeplock.h"
 #include "fs.h"
 #include "buf.h"
 #include "file.h"
@@ -151,6 +152,8 @@ ialloc(uint dev, short type)
 // be recycled.
 // If that was the last reference and the inode has no links
 // to it, free the inode (and its content) on disk.
+// fs.c
+
 void
 iput(struct inode *ip)
 {
@@ -160,10 +163,14 @@ iput(struct inode *ip)
     if(r == 1){
       // inode has no links and no other references: truncate and free.
       popcli();
+      acquiresleep(&ip->lock);
+      
       itrunc(ip);
       ip->type = 0;
       iupdate(ip);
       ip->valid = 0;
+      
+      releasesleep(&ip->lock);
       pushcli();
     }
   }
@@ -221,19 +228,21 @@ iget(uint dev, uint inum)
   ip->inum = inum;
   ip->ref = 1;
   ip->valid = 0;
+  initsleeplock(&ip->lock, "inode");
   popcli();
   return ip;
 }
 
-// Reads the inode from disk if necessary.
 void
-iread(struct inode *ip)
+ilock(struct inode *ip)
 {
   struct buf *bp;
   struct dinode *dip;
 
   if(ip == 0 || ip->ref < 1)
-    panic("iread");
+    panic("ilock");
+
+  acquiresleep(&ip->lock); // <-- Lock the inode
 
   if(ip->valid == 0){
     bp = bread(ip->dev, IBLOCK(ip->inum, sb));
@@ -247,10 +256,26 @@ iread(struct inode *ip)
     brelse(bp);
     ip->valid = 1;
     if(ip->type == 0)
-      panic("iread: no type");
+      panic("ilock: no type");
   }
 }
 
+void
+iunlock(struct inode *ip)
+{
+  if(ip == 0 || !holdingsleep(&ip->lock) || ip->ref < 1)
+    panic("iunlock");
+
+  releasesleep(&ip->lock); // <-- Unlock the inode
+}
+
+// A helper function to unlock AND put the inode away
+void
+iunlockput(struct inode *ip)
+{
+  iunlock(ip);
+  iput(ip);
+}
 // Inode content
 //
 // The content (data) associated with each inode is stored
@@ -516,20 +541,20 @@ namex(char *path, int nameiparent, char *name)
   ip = iget(ROOTDEV, ROOTINO);
 
   while((path = skipelem(path, name)) != 0){
-    iread(ip);
+    ilock(ip);  // <-- Lock instead of iread
     if(ip->type != T_DIR){
-      iput(ip);
+      iunlockput(ip); // <-- Safe unlock and release
       return 0;
     }
     if(nameiparent && *path == '\0'){
-      // Stop one level early.
+      iunlock(ip); // <-- Safe unlock
       return ip;
     }
     if((next = dirlookup(ip, name, 0)) == 0){
-      iput(ip);
+      iunlockput(ip);
       return 0;
     }
-    iput(ip);
+    iunlockput(ip);
     ip = next;
   }
   if(nameiparent){

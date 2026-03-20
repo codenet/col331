@@ -5,6 +5,7 @@
 #include "types.h"
 #include "defs.h"
 #include "param.h"
+#include "sleeplock.h"
 #include "fs.h"
 #include "file.h"
 #include "stat.h"
@@ -78,8 +79,9 @@ int
 filestat(struct file *f, struct stat *st)
 {
   if(f->type == FD_INODE){
-    iread(f->ip);
+    ilock(f->ip); // <-- Lock instead of iread
     stati(f->ip, st);
+    iunlock(f->ip); // <-- Unlock when done
     return 0;
   }
   return -1;
@@ -94,9 +96,10 @@ fileread(struct file *f, char *addr, int n)
   if(f->readable == 0)
     return -1;
   if(f->type == FD_INODE){
-    iread(f->ip);
+    ilock(f->ip); // <-- Lock instead of iread
     if((r = readi(f->ip, addr, f->off, n)) > 0)
       f->off += r;
+    iunlock(f->ip); // <-- Unlock when done
     return r;
   }
   panic("fileread");
@@ -119,10 +122,11 @@ filewrite(struct file *f, char *addr, int n)
       if(n1 > max)
         n1 = max;
 
-			begin_op();
-      iread(f->ip);
+      begin_op();
+      ilock(f->ip); // <-- Lock instead of iread
       if ((r = writei(f->ip, addr + i, f->off, n1)) > 0)
         f->off += r;
+      iunlock(f->ip); // <-- Unlock when done
       end_op();
 
       if(r < 0)
@@ -151,7 +155,6 @@ isdirempty(struct inode *dp)
   }
   return 1;
 }
-
 int
 unlink(char* path, char* name)
 {
@@ -159,13 +162,13 @@ unlink(char* path, char* name)
   struct dirent de;
   uint off;
 
-	begin_op();
+  begin_op();
   if((dp = nameiparent(path, name)) == 0){
     end_op();
     return -1;
   }
 
-  iread(dp);
+  ilock(dp); // <-- Lock parent directory
 
   // Cannot unlink "." or "..".
   if(namecmp(name, ".") == 0 || namecmp(name, "..") == 0)
@@ -173,12 +176,13 @@ unlink(char* path, char* name)
 
   if((ip = dirlookup(dp, name, &off)) == 0)
     goto bad;
-  iread(ip);
+  
+  ilock(ip); // <-- Lock target file
 
   if(ip->nlink < 1)
     panic("unlink: nlink < 1");
   if(ip->type == T_DIR && !isdirempty(ip)){
-    iput(ip);
+    iunlockput(ip);
     goto bad;
   }
 
@@ -189,17 +193,17 @@ unlink(char* path, char* name)
     dp->nlink--;
     iupdate(dp);
   }
-  iput(dp);
+  iunlockput(dp); // <-- Safe unlock and release
 
   ip->nlink--;
   iupdate(ip);
-  iput(ip);
+  iunlockput(ip); // <-- Safe unlock and release
 
   end_op();
   return 0;
 
 bad:
-  iput(dp);
+  iunlockput(dp); // <-- Safe unlock and release
   end_op();
   return -1;
 }
@@ -212,21 +216,22 @@ create(char *path, short type, short major, short minor)
 
   if((dp = nameiparent(path, name)) == 0)
     return 0;
-  iread(dp);
+  
+  ilock(dp); // <-- Lock directory
 
   if((ip = dirlookup(dp, name, 0)) != 0){
-    iput(dp);
-    iread(ip);
+    iunlockput(dp);
+    ilock(ip); // <-- Lock target file
     if(type == T_FILE && ip->type == T_FILE)
       return ip;
-    iput(ip);
+    iunlockput(ip);
     return 0;
   }
 
   if((ip = ialloc(dp->dev, type)) == 0)
     panic("create: ialloc");
 
-  iread(ip);
+  ilock(ip); // <-- Lock new file
   ip->major = major;
   ip->minor = minor;
   ip->nlink = 1;
@@ -235,7 +240,6 @@ create(char *path, short type, short major, short minor)
   if(type == T_DIR){  // Create . and .. entries.
     dp->nlink++;  // for ".."
     iupdate(dp);
-    // No ip->nlink++ for ".": avoid cyclic ref count.
     if(dirlink(ip, ".", ip->inum) < 0 || dirlink(ip, "..", dp->inum) < 0)
       panic("create dots");
   }
@@ -243,11 +247,10 @@ create(char *path, short type, short major, short minor)
   if(dirlink(dp, name, ip->inum) < 0)
     panic("create: dirlink");
 
-  iput(dp);
+  iunlockput(dp);
 
-  return ip;
+  return ip; // Returns with ip locked!
 }
-
 
 struct file*
 open(char* path, int omode)
@@ -267,9 +270,9 @@ open(char* path, int omode)
       end_op();
       return 0;
     }
-    iread(ip);
+    ilock(ip); // <-- Lock the file
     if(ip->type == T_DIR && omode != O_RDONLY){
-      iput(ip);
+      iunlockput(ip);
       end_op();
       return 0;
     }
@@ -277,7 +280,7 @@ open(char* path, int omode)
 
   struct file* f;
   if((f = filealloc()) == 0) { 
-    iput(ip);
+    iunlockput(ip); // <-- Safe unlock and release
     end_op();
     return 0;
   }
@@ -287,6 +290,8 @@ open(char* path, int omode)
   f->off = 0;
   f->readable = !(omode & O_WRONLY);
   f->writable = (omode & O_WRONLY) || (omode & O_RDWR);
+  
+  iunlock(ip); // <-- Safely unlock before returning the file struct
   end_op();
   return f;
 }

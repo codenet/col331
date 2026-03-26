@@ -5,7 +5,6 @@ struct inode;
 struct stat;
 struct context;
 struct proc;
-struct spinlock;
 
 // bio.c
 void            binit(void);
@@ -20,6 +19,9 @@ void            panic(char*) __attribute__((noreturn));
 void            consoleintr(int(*)(void));
 void            consoleinit(void);
 void            consputc(int);
+
+// exec.c
+int             exec(char*, char**);
 
 // file.c
 struct file*    filealloc(void);
@@ -97,11 +99,10 @@ struct proc*    myproc();
 void            scheduler(void) __attribute__((noreturn));
 void            procdump(void);
 void            yield(void);
-void            forkret(void);
-void            sleep(void*);
-void            wakeup(void*);
+void             forkret(void);
 
 // spinlock.c
+struct spinlock; 
 void            getcallerpcs(void*, uint*);
 void            pushcli(void);
 void            popcli(void);

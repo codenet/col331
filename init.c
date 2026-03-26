@@ -8,11 +8,9 @@ int
 main(int argc, char *argv[])
 {
   int fd = open("console", O_RDWR);
-  int pid = getpid();
-  printf(0, "[%d] Hello %s from init.c\n", pid, argv[0]);
-  while(1) {
-    int t = uptime();
-    printf(fd, "[%d] It's %d ticks since start.\n", pid, t);
-    sleep(100);
-  }
+	int t = uptime();
+  printf(fd, "Hello %s from init.c. It's %d ticks since start.\n", argv[0], t);
+  close(fd);
+
+  while(1);
 }

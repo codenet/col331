@@ -6,7 +6,7 @@ need mutual exclusion across *large critical sections*.
 
 Consider `bio.c`. We want to synchronize accesses to buffers from multiple
 processes; only a single process shall be able to read/write a given buffer at a
-time. Critical sections in `bio.c` are long: a process can hold a buffer for a
+time. Critical sections in `bio.h` are long: a process can hold a buffer for a
 long time and reading/writing a buffer can sleep in `ide.c`.  Therefore, it does
 not make sense to disable interrupts for the long time during which a process is
 working with a buffer.
@@ -16,5 +16,5 @@ sleep lock is acquired, its `locked` flag is simply set to `1`; release sets it
 to `0`. While acquiring, if we find that the `locked` flag is already set, the
 process just sleeps on the lock. It gets woken up when the sleep lock is released.
 
-`bio.c` acquires the buffer's sleep lock in `bget` and releases it in `brelse`.
+`bio.c` acquires the buffer's sleep lock in `bget` and release it in `brelse`.
 Similarly, inodes are synchronized using sleep locks.

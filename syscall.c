@@ -66,7 +66,9 @@ argptr(int n, char **pp, int size)
     return -1;
   if((uint)i >= curproc->sz || (uint)i+size > curproc->sz)
     return -1;
-  *pp = (char*)(curproc->offset + i);
+    
+  // You must add curproc->offset here so it reads the correct memory!
+  *pp = (char*)(i + curproc->offset); 
   return 0;
 }
 

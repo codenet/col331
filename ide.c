@@ -7,6 +7,7 @@
 #include "proc.h"
 #include "x86.h"
 #include "traps.h"
+#include "sleeplock.h"
 #include "fs.h"
 #include "buf.h"
 
@@ -47,7 +48,6 @@ ideinit(void)
 {
   int i;
 
-  // initlock(&idelock, "ide");
   ioapicenable(IRQ_IDE, ncpu - 1);
   idewait(0);
 
@@ -99,9 +99,10 @@ void
 ideintr(void)
 {
   struct buf *b;
-
+  pushcli();
   // First queued buffer is the active request.
   if((b = idequeue) == 0){
+    popcli();
     return;
   }
   idequeue = b->qnext;
@@ -112,10 +113,12 @@ ideintr(void)
 
   b->flags |= B_VALID;
   b->flags &= ~B_DIRTY;
+  wakeup(b);
 
   // Start disk on next buf in queue.
   if(idequeue != 0)
     idestart(idequeue);
+  popcli();
 }
 
 // Sync buf with disk.
@@ -125,7 +128,7 @@ void
 iderw(struct buf *b)
 {
   struct buf **pp;
-
+  pushcli();
   if((b->flags & (B_VALID|B_DIRTY)) == B_VALID)
     panic("iderw: nothing to do");
   if(b->dev != 0 && !havedisk1)
@@ -140,13 +143,10 @@ iderw(struct buf *b)
   // Start disk if necessary.
   if(idequeue == b)
     idestart(b);
-
   // Wait for request to finish.
-  while((b->flags & (B_VALID|B_DIRTY)) != B_VALID)
-  {
-    // Warning: If we do not call noop(), compiler generates code that does not
-    // read "b->flags" again and therefore never come out of this while loop. 
-    // "b->flags" is modified by the trap handler in ideintr().  
-    noop();
+  while((b->flags & (B_VALID|B_DIRTY)) != B_VALID) {
+    sleep(b); 
   }
+
+  popcli();
 }

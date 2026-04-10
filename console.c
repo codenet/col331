@@ -4,14 +4,11 @@
 
 #include "types.h"
 #include "defs.h"
-#include "param.h"
 #include "x86.h"
-#include "traps.h"
 #include "fs.h"
 #include "file.h"
 
 static int panicked = 0;
-
 static void
 printint(int xx, int base, int sign)
 {
@@ -45,9 +42,9 @@ cprintf(char *fmt, ...)
   uint *argp;
   char *s;
 
+  pushcli();     
   if (fmt == 0)
-    // panic("null fmt");
-    return;
+    panic("null fmt");
 
   argp = (uint*)(void*)(&fmt + 1);
   for(i = 0; (c = fmt[i] & 0xff) != 0; i++){
@@ -82,6 +79,7 @@ cprintf(char *fmt, ...)
       break;
     }
   }
+  popcli(); 
 }
 
 void
@@ -206,8 +204,10 @@ int
 consolewrite(struct inode *ip, char *buf, int n)
 {
   int i;
+  pushcli();
   for(i = 0; i < n; i++)
     consputc(buf[i] & 0xff);
+  popcli();
   return n;
 }
 

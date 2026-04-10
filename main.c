@@ -1,7 +1,9 @@
 #include "types.h"
 #include "defs.h"
 #include "x86.h"
-
+#include "sleeplock.h"  
+#include "fs.h"
+#include "buf.h"
 #include "param.h"
 #include "mmu.h"
 #include "proc.h"
@@ -27,13 +29,7 @@ main(void)
   fileinit();      // file table
   idtinit();       // load idt register
   sti();           // enable interrupts
-  // iinit(ROOTDEV);  // Read superblock to start reading inodes
-  // initlog(ROOTDEV);  // Initialize log
-
-  // struct inode console;
-  // mknod(&console, "console", CONSOLE, CONSOLE);
   seginit();       // segment descriptors
   pinit();         // first process
-  pinit();         // another process
   scheduler();     // start running processes
 }

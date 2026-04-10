@@ -15,7 +15,6 @@
 #include "stat.h"
 #include "mmu.h"
 #include "proc.h"
-#include "spinlock.h"
 #include "sleeplock.h"
 #include "fs.h"
 #include "buf.h"
@@ -32,7 +31,6 @@ void
 readsb(int dev, struct superblock *sb)
 {
   struct buf *bp;
-
   bp = bread(dev, 1);
   memmove(sb, bp->data, sizeof(*sb));
   brelse(bp);
@@ -43,7 +41,6 @@ static void
 bzero(int dev, int bno)
 {
   struct buf *bp;
-
   bp = bread(dev, bno);
   memset(bp->data, 0, BSIZE);
   log_write(bp);
@@ -112,14 +109,12 @@ bfree(int dev, uint b)
 //
 
 struct {
-  struct spinlock lock; 
   struct inode inode[NINODE];
 } icache;
 
 void
 iinit(int dev)
 {
-  initlock(&icache.lock, "icache");
   readsb(dev, &sb);
   cprintf("sb: size %d nblocks %d ninodes %d nlog %d logstart %d\
  inodestart %d bmap start %d\n", sb.size, sb.nblocks,
@@ -157,29 +152,30 @@ ialloc(uint dev, short type)
 // be recycled.
 // If that was the last reference and the inode has no links
 // to it, free the inode (and its content) on disk.
+// fs.c
+
 void
 iput(struct inode *ip)
 {
-  acquire(&icache.lock); // (Protect the ref check)
-  
+  pushcli();
   if(ip->valid && ip->nlink == 0){
     int r = ip->ref;
     if(r == 1){
       // inode has no links and no other references: truncate and free.
-      
-      release(&icache.lock); // Drop lock before disk I/O!
+      popcli();
+      acquiresleep(&ip->lock);
       
       itrunc(ip);
       ip->type = 0;
       iupdate(ip);
       ip->valid = 0;
       
-      acquire(&icache.lock); // Re-acquire lock to safely decrement ref
+      releasesleep(&ip->lock);
+      pushcli();
     }
   }
-  
   ip->ref--;
-  release(&icache.lock); // (Final release)
+  popcli();
 }
 
 // Copy a modified in-memory inode to disk.
@@ -210,15 +206,13 @@ struct inode*
 iget(uint dev, uint inum)
 {
   struct inode *ip, *empty;
-
-  acquire(&icache.lock);
-
+  pushcli();
   // Is the inode already cached?
   empty = 0;
   for(ip = &icache.inode[0]; ip < &icache.inode[NINODE]; ip++){
     if(ip->ref > 0 && ip->dev == dev && ip->inum == inum){
       ip->ref++;
-      release(&icache.lock);
+      popcli();
       return ip;
     }
     if(empty == 0 && ip->ref == 0)    // Remember empty slot.
@@ -235,8 +229,7 @@ iget(uint dev, uint inum)
   ip->ref = 1;
   ip->valid = 0;
   initsleeplock(&ip->lock, "inode");
-  release(&icache.lock);
-
+  popcli();
   return ip;
 }
 
@@ -276,7 +269,7 @@ iunlock(struct inode *ip)
   releasesleep(&ip->lock); // <-- Unlock the inode
 }
 
-// A handy helper function to unlock AND put the inode away
+// A helper function to unlock AND put the inode away
 void
 iunlockput(struct inode *ip)
 {
@@ -318,7 +311,6 @@ bmap(struct inode *ip, uint bn)
     brelse(bp);
     return addr;
   }
-
   panic("bmap: out of range");
 }
 

@@ -1,3 +1,5 @@
+// init: The initial user-level program
+
 #include "types.h"
 #include "user.h"
 #include "fcntl.h"
@@ -5,7 +7,14 @@
 int
 main(void)
 {
-  int fd = open("console", O_RDWR);
+  int fd;
+
+  // Open (or create) the console device as fd 0
+  if((fd = open("console", O_RDWR)) < 0){
+    mknod("console", 1, 1);
+    fd = open("console", O_RDWR);
+  }
+
   printf(fd, "Testing fork, wait, and exit!\n");
 
   int pid = fork();

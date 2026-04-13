@@ -22,7 +22,7 @@ static void wakeup1(void *chan);
 
 int
 cpuid() {
-  return lapicid();
+  return 0;
 }
 
 // Must be called with interrupts disabled to avoid the caller being
@@ -30,35 +30,14 @@ cpuid() {
 struct cpu*
 mycpu(void)
 {
-  int apicid, i;
-
-  if(readeflags()&FL_IF)
-    panic("mycpu called with interrupts enabled\n");
-
-  apicid = lapicid();
-
-  if (ncpu == 0) {
-    return &cpus[0];
-  }
-
-  for (i = 0; i < ncpu; ++i) {
-    if (cpus[i].apicid == apicid)
-      return &cpus[i];
-  }
-
-  panic("unknown apicid\n");
+  return &cpus[0];
 }
 
 // Read proc from the cpu structure
 struct proc*
 myproc(void) {
-  struct cpu *c;
-  struct proc *p;
-  pushcli();
-  c = mycpu();
-  p = c->proc;
-  popcli();
-  return p;
+  struct cpu *c = mycpu();
+  return c->proc;
 }
 
 // Look in the process table for an UNUSED proc.
@@ -87,7 +66,7 @@ found:
     p->state = UNUSED;
     return 0;
   }
-  p->sz = PGSIZE;
+  p->sz = 0;
 
   // kstack lives on a different segment
   if((p->kstack = kalloc()) == 0){
@@ -133,6 +112,7 @@ pinit(void)
   initproc = p;
 
   memmove(p->offset, _binary_initcode_start, (int)_binary_initcode_size);
+  p->sz = (uint)_binary_initcode_size;
   memset(p->tf, 0, sizeof(*p->tf));
 
   p->tf->cs = (SEG_UCODE << 3) | DPL_USER;
@@ -141,7 +121,7 @@ pinit(void)
   p->tf->ss = p->tf->ds;
 
   p->tf->eflags = FL_IF;
-  p->tf->esp = PGSIZE;
+  p->tf->esp = PGSIZE - KSTACKSIZE;
   p->tf->eip = 0;  // beginning of initcode.S
 
   safestrcpy(p->name, "initcode", sizeof(p->name));
@@ -160,15 +140,13 @@ void
 scheduler(void)
 {
   struct proc *p;
-  struct cpu *c;
-
+  struct cpu *c = mycpu();
+  c->proc = 0;
+  
   for(;;){
     // Enable interrupts on this processor.
     sti();
     pushcli();
-    // Fetch cpu pointer with interrupts disabled (mycpu requires it).
-    c = mycpu();
-    c->proc = 0;
     // Loop over process table looking for process to run.
     for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
       if(p->state != RUNNABLE)
@@ -233,7 +211,7 @@ fork(void)
   // 2. Copy the entire user memory segment
   // In p23's segmentation model, the physical memory starts at np->offset
   // and the size of the user space is curproc->sz
-  memmove(np->offset, curproc->offset, curproc->sz);
+  memmove(np->offset, curproc->offset, PGSIZE - KSTACKSIZE);
 
   // 3. Copy the trap frame so the child has the exact same register states
   *np->tf = *curproc->tf;
@@ -342,7 +320,6 @@ wait(void)
         p->pid = 0;
         p->parent = 0;
         p->name[0] = 0;
-        p->killed = 0; // Reset killed state for the next process to reuse this slot
         p->state = UNUSED;
         popcli();
         return pid;
@@ -471,4 +448,23 @@ procdump(void)
     cprintf("\n");
   }
   popcli();
+}
+
+int
+growproc(int n)
+{
+  struct proc *p = myproc();
+  int newsz;
+
+  newsz = (int)p->sz + n;
+  if(newsz < 0)
+    return -1;
+  if(newsz >= PGSIZE - KSTACKSIZE)
+    return -1;
+
+  if(n > 0)
+    memset(p->offset + p->sz, 0, n);
+
+  p->sz = newsz;
+  return 0;
 }

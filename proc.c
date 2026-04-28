@@ -61,15 +61,9 @@ found:
     p->state = UNUSED;
     return 0;
   }
-  p->sz = PGSIZE;
+  p->sz = PGSIZE - KSTACKSIZE;
 
-  // kstack lives on a different segment
-  if((p->kstack = kalloc()) == 0){
-    p->state = UNUSED;
-    return 0;
-  }
-
-  sp = (char*)(p->kstack + PGSIZE);
+  sp = (char*)(p->offset + PGSIZE);
 
   // Allocate kernel stack.
   p->kstack = sp - KSTACKSIZE;
@@ -86,7 +80,6 @@ found:
   sp -= sizeof *p->context;
   p->context = (struct context*)sp;
   memset(p->context, 0, sizeof *p->context);
-  // p->context->eip = (uint)trapret;
   
   p->context->eip = (uint)forkret;
 
@@ -114,7 +107,7 @@ pinit(void)
   p->tf->ss = p->tf->ds;
 
   p->tf->eflags = FL_IF;
-  p->tf->esp = PGSIZE;
+  p->tf->esp = PGSIZE - KSTACKSIZE;
   p->tf->eip = 0;  // beginning of initcode.S
 
   safestrcpy(p->name, "initcode", sizeof(p->name));
@@ -189,60 +182,10 @@ yield(void)
   popcli();
 }
 
-// A fork child's very first scheduling by scheduler()
-// will swtch here.  "Return" to user space.
 void
 forkret(void)
 {
   // Release the lock held by the scheduler
-  popcli();
-  // Return to "caller", actually trapret (see allocproc).
-}
-
-
-// Atomically release lock and sleep on chan.
-// Reacquires lock when awakened.
-void
-sleep(void *chan)
-{
-  struct proc *p = myproc();
-
-  if(p == 0)
-    panic("sleep");
-
-  // Must disable interrupts to
-  // change p->state and then call sched.
-  pushcli();
-  // Go to sleep.
-  p->chan = chan;
-  p->state = SLEEPING;
-
-  sched();
-
-  // Tidy up.
-  p->chan = 0;
-
-  popcli();
-}
-
-// Wake up all processes sleeping on chan.
-// The ptable lock must be held.
-static void
-wakeup1(void *chan)
-{
-  struct proc *p;
-
-  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
-    if(p->state == SLEEPING && p->chan == chan)
-      p->state = RUNNABLE;
-}
-
-// Wake up all processes sleeping on chan.
-void
-wakeup(void *chan)
-{
-  pushcli();
-  wakeup1(chan);
   popcli();
 }
 
@@ -252,7 +195,6 @@ procdump(void)
   static char *states[] = {
   [UNUSED]    "unused",
   [EMBRYO]    "embryo",
-  [SLEEPING]  "sleep ",
   [RUNNABLE]  "runble",
   [RUNNING]   "run   ",
   };

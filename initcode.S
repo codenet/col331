@@ -5,6 +5,13 @@
 
 .globl start
 start:
-  pushl $0
-  pushl $0
+  pushl $argv
+  pushl $1
   call main
+
+argv:
+  .long initstr
+  .long 0
+
+initstr:
+  .string "init\0"

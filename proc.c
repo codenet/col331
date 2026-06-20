@@ -97,10 +97,9 @@ found:
     return 0;
   }
 
-  sp = (char*)(p->kstack + PGSIZE);
-
-  // Allocate kernel stack.
-  p->kstack = sp - KSTACKSIZE;
+  // p->kstack keeps the page-aligned base (needed by kfree in wait()).
+  // The stack is its first KSTACKSIZE bytes, matching ts.esp0 in switchuvm().
+  sp = p->kstack + KSTACKSIZE;
 
   // Leave room for trap frame.
   sp -= sizeof *p->tf;

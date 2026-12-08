@@ -247,6 +247,7 @@ fork(void)
     np->state = UNUSED;
     return -1;
   }
+  np->sz = curproc->sz;
 
   // 2. Copy the entire user memory segment
   // In p23's segmentation model, the physical memory starts at np->offset

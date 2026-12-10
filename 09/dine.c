@@ -5,7 +5,7 @@
 #include <unistd.h>
 #define PHIL 5
 
-sem_t forks[PHIL];
+sem_t chopsticks[PHIL];
 int left(int p) { return p; } 
 int right(int p) { return (p + 1) % PHIL; }
 
@@ -14,20 +14,20 @@ void* dine(void* arg) {
 	while(1) {
 		printf("id: %d\n", *id);
 		if(*id == 0) {
-			sem_wait(&forks[left(*id)]);	// Pick left
+			sem_wait(&chopsticks[left(*id)]);	// Pick left
 			printf("id: %d got left\n", *id);
 			sleep(*id);
-			sem_wait(&forks[right(*id)]);	// Pick right
+			sem_wait(&chopsticks[right(*id)]);	// Pick right
 			printf("id: %d got right\n", *id);
 		} else {
-			sem_wait(&forks[right(*id)]);	// Pick right
+			sem_wait(&chopsticks[right(*id)]);	// Pick right
 			printf("id: %d got right\n", *id);
 			sleep(*id);
-			sem_wait(&forks[left(*id)]); // Pick left
+			sem_wait(&chopsticks[left(*id)]); // Pick left
 			printf("id: %d got left\n", *id);
 		}
-		sem_post(&forks[left(*id)]); // Release left
-		sem_post(&forks[right(*id)]);	// Release right
+		sem_post(&chopsticks[left(*id)]); // Leave left
+		sem_post(&chopsticks[right(*id)]);	// Leave right
 		printf("id: %d released both\n", *id);
 	}
 	return NULL;
@@ -38,7 +38,7 @@ int main() {
 	int ids[PHIL];
 	for(int i = 0; i < PHIL; i++) {
 		ids[i] = i;
-		sem_init(&forks[i], 0, 1);
+		sem_init(&chopsticks[i], 0, 1);
 		pthread_create(&phils[i], NULL, dine, (void*)&ids[i]);
 	}
 	for(int i = 0; i < PHIL; i++)

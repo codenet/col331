@@ -17,17 +17,17 @@ void* dine(void* arg) {
 			sem_wait(&chopsticks[left(*id)]);	// Pick left
 			printf("id: %d got left\n", *id);
 			sleep(*id);
-			sem_wait(&chopsticks[right(*id)]);	// Pick right
+			sem_wait(&chopsticks[right(*id)]);	// Then pick right
 			printf("id: %d got right\n", *id);
 		} else {
 			sem_wait(&chopsticks[right(*id)]);	// Pick right
 			printf("id: %d got right\n", *id);
 			sleep(*id);
-			sem_wait(&chopsticks[left(*id)]); // Pick left
+			sem_wait(&chopsticks[left(*id)]); // Then pick left
 			printf("id: %d got left\n", *id);
 		}
-		sem_post(&chopsticks[left(*id)]); // Leave left
 		sem_post(&chopsticks[right(*id)]);	// Leave right
+		sem_post(&chopsticks[left(*id)]); // Then leave left
 		printf("id: %d released both\n", *id);
 	}
 	return NULL;
